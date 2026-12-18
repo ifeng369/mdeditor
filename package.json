@@ -1,0 +1,29 @@
+{
+  "name": "mdeditor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "vditor-assets": "node scripts/vditor-assets.mjs",
+    "predev": "node scripts/vditor-assets.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/vditor-assets.mjs",
+    "build": "vite build",
+    "test": "node --test tests/outline.test.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.2",
+    "tdesign-vue-next": "^1.21.1",
+    "vditor": "^4.0.1",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "vite": "^8.4.4"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/vditor/
+src-tauri/target/
+src-tauri/target-release/
+src-tauri/gen/
+*.log
