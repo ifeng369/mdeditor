@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -72,6 +72,33 @@ const menu = reactive({ visible: false, x: 0, y: 0, type: 'blank', node: null })
 let saveTimer = null;
 
 const outline = computed(() => parseOutline(md.value));
+const dragging = ref(null);
+const dropTarget = ref('');
+const allDirs = computed(() => {
+  const out = [];
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      if (n.dir) {
+        out.push(n.value);
+        if (n.children) walk(n.children);
+      }
+    }
+  };
+  walk(tree.value);
+  return out;
+});
+function saveExpanded() {
+  try {
+    localStorage.setItem('mdeditor.expanded', JSON.stringify(expanded.value));
+  } catch (e) {}
+}
+function loadExpanded() {
+  try {
+    const list = JSON.parse(localStorage.getItem('mdeditor.expanded') || '[]');
+    if (Array.isArray(list)) expanded.value = list.filter((v) => typeof v === 'string');
+  } catch (e) {}
+}
+watch(expanded, saveExpanded, { deep: true });
 const rows = computed(() => {
   const out = [];
   const walk = (nodes, depth) => {
@@ -134,6 +161,113 @@ function expandPath(path) {
 
 function isExpanded(v) {
   return expanded.value.includes(v);
+}
+
+function expandAll() {
+  closeMenu();
+  expanded.value = [...allDirs.value];
+}
+
+function collapseAll() {
+  closeMenu();
+  expanded.value = [];
+}
+
+function canDrop(row) {
+  const d = dragging.value;
+  if (!d || !row.dir) return false;
+  if (row.value === d.value) return false;
+  if (d.dir && row.value.startsWith(d.value + '/')) return false;
+  const parent = d.value.includes('/') ? d.value.slice(0, d.value.lastIndexOf('/')) : '';
+  if (parent === row.value) return false;
+  return true;
+}
+
+function onDragStart(e, row) {
+  closeMenu();
+  dragging.value = { value: row.value, dir: !!row.dir };
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', row.value);
+  }
+}
+
+function onDragEnd() {
+  dragging.value = null;
+  dropTarget.value = '';
+}
+
+function onDragOver(e, row) {
+  if (!canDrop(row)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dropTarget.value = row.value;
+}
+
+function onDragLeave(row) {
+  if (dropTarget.value === row.value) dropTarget.value = '';
+}
+
+function canDropRoot() {
+  const d = dragging.value;
+  return !!d && d.value.includes('/');
+}
+
+async function moveNode(d, toDir) {
+  const from = d.value;
+  try {
+    const newPath = await invoke('move_path', { from, toDir });
+    if (currentPath.value === from) {
+      currentPath.value = newPath;
+    } else if (currentPath.value.startsWith(from + '/')) {
+      currentPath.value = newPath + currentPath.value.slice(from.length);
+    }
+    if (d.dir) {
+      expanded.value = expanded.value
+        .map((p) => (p === from ? newPath : p.startsWith(from + '/') ? newPath + p.slice(from.length) : p))
+        .filter((p, i, arr) => arr.indexOf(p) === i);
+    }
+    if (toDir && !expanded.value.includes(toDir)) expanded.value = [...expanded.value, toDir];
+    await refreshTree();
+    MessagePlugin.success('已移动');
+  } catch (e2) {
+    MessagePlugin.error(String(e2));
+  }
+}
+
+async function onDrop(e, row) {
+  e.preventDefault();
+  e.stopPropagation();
+  const d = dragging.value;
+  const ok = !!d && canDrop(row);
+  dragging.value = null;
+  dropTarget.value = '';
+  if (!ok) return;
+  await moveNode(d, row.value);
+}
+
+function onRootDragOver(e) {
+  if (e.target.closest && e.target.closest('.tree-row')) return;
+  if (!canDropRoot()) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dropTarget.value = '__root__';
+}
+
+function onRootDragLeave(e) {
+  if (e.target.closest && e.target.closest('.tree-row')) return;
+  if (dropTarget.value === '__root__') dropTarget.value = '';
+}
+
+async function onRootDrop(e) {
+  if (e.target.closest && e.target.closest('.tree-row')) return;
+  e.preventDefault();
+  const d = dragging.value;
+  const ok = !!d && canDropRoot();
+  dragging.value = null;
+  dropTarget.value = '';
+  if (!ok) return;
+  await moveNode(d, '');
 }
 
 async function openFile(path) {
@@ -426,6 +560,7 @@ async function onSynced() {
 onMounted(async () => {
   window.addEventListener('click', closeMenu);
   window.addEventListener('blur', closeMenu);
+  loadExpanded();
   config.value = await invoke('get_config');
   mode.value = config.value.mode || 'wysiwyg';
   status.value = await invoke('get_sync_status');
@@ -450,18 +585,69 @@ onBeforeUnmount(() => {
       <aside class="sidebar">
         <t-tabs v-model="sideTab" size="medium" class="side-tabs">
           <t-tab-panel value="files" label="文件">
-            <div class="tree-wrap" @contextmenu.prevent="onBlankContext">
+            <div class="tree-tools">
+              <button type="button" class="tree-tool-btn" title="全部展开" @click="expandAll">全部展开</button>
+              <button type="button" class="tree-tool-btn" title="全部收缩" @click="collapseAll">全部收缩</button>
+            </div>
+            <div
+              class="tree-wrap"
+              :class="{ 'drop-root': dropTarget === '__root__' }"
+              @contextmenu.prevent="onBlankContext"
+              @dragover="onRootDragOver"
+              @dragleave="onRootDragLeave"
+              @drop="onRootDrop"
+            >
               <div
                 v-for="row in rows"
                 :key="row.value"
                 class="tree-row"
-                :class="{ active: !row.dir && row.value === currentPath }"
+                :class="{
+                  active: !row.dir && row.value === currentPath,
+                  dragging: dragging?.value === row.value,
+                  'drop-target': dropTarget === row.value && canDrop(row),
+                }"
                 :style="{ paddingLeft: 10 + row.depth * 14 + 'px' }"
                 :title="row.value"
+                :draggable="true"
                 @click.stop="onRowClick(row)"
                 @contextmenu.prevent.stop="onRowContext($event, row)"
+                @dragstart="onDragStart($event, row)"
+                @dragend="onDragEnd"
+                @dragover="onDragOver($event, row)"
+                @dragleave="onDragLeave(row)"
+                @drop="onDrop($event, row)"
               >
                 <span class="tree-caret">{{ row.dir ? (isExpanded(row.value) ? '▾' : '▸') : '' }}</span>
+                <span class="tree-icon" :class="{ folder: row.dir, open: row.dir && isExpanded(row.value) }">
+                  <svg v-if="row.dir" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                    <template v-if="isExpanded(row.value)">
+                      <path
+                        d="M1.5 3.5h4.2l1.3 1.5h7.5v2.5H1.5z"
+                        fill="#e0a12a"
+                        stroke="#b87a12"
+                        stroke-width="0.8"
+                      />
+                      <path
+                        d="M1.5 7.5h13l-1.6 5.5H1.5z"
+                        fill="#f6c453"
+                        stroke="#b87a12"
+                        stroke-width="0.8"
+                      />
+                    </template>
+                    <path
+                      v-else
+                      d="M1.5 3.5h4.2l1.3 1.5h7.5v8h-13z"
+                      fill="#f6c453"
+                      stroke="#b87a12"
+                      stroke-width="0.8"
+                    />
+                  </svg>
+                  <svg v-else viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <path d="M3 1.5h6.2l3.8 3.8v9.2H3z" fill="#dbe9ff" stroke="#3f74d6" stroke-width="1" />
+                    <path d="M9.2 1.5v3.8H13" fill="#f4f8ff" stroke="#3f74d6" stroke-width="1" />
+                    <path d="M5 8.2h6M5 10.4h6M5 12.6h4" stroke="#3f74d6" stroke-width="0.9" stroke-linecap="round" />
+                  </svg>
+                </span>
                 <span class="tree-label">{{ row.label }}</span>
               </div>
               <div v-if="!config?.workspace" class="empty-hint">请先在下方“设置”中配置笔记目录</div>
@@ -586,6 +772,8 @@ onBeforeUnmount(() => {
       <template v-if="menu.type === 'blank'">
         <div class="ctx-item" @click="openNewDialog()">新建文件</div>
         <div class="ctx-item" @click="openFolderDialog">新建文件夹</div>
+        <div class="ctx-item" @click="expandAll">全部展开</div>
+        <div class="ctx-item" @click="collapseAll">全部收缩</div>
       </template>
       <template v-else>
         <div v-if="menu.node?.dir" class="ctx-item" @click="openNewDialog(menu.node.value)">新建文件</div>

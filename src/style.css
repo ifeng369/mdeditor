@@ -84,10 +84,31 @@ body {
   font-size: 13px;
   color: #1d2129;
   white-space: nowrap;
+  -webkit-user-drag: element;
 }
 .tree-row.active {
   color: #0052d9;
   font-weight: 600;
+}
+.tree-tools {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px 0;
+  flex: none;
+}
+.tree-tool-btn {
+  padding: 1px 6px;
+  font-size: 12px;
+  color: #4e5969;
+  background: transparent;
+  border: 1px solid #e5e6eb;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.tree-tool-btn:hover {
+  color: #0052d9;
+  border-color: #0052d9;
+  background: #f2f6ff;
 }
 .tree-caret {
   flex: none;
@@ -96,9 +117,28 @@ body {
   color: #888;
   text-align: center;
 }
+.tree-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+}
 .tree-label {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.tree-row.dragging {
+  opacity: 0.5;
+}
+.tree-row.drop-target {
+  background: #e8f2ff;
+  outline: 1px dashed #0052d9;
+  outline-offset: -1px;
+}
+.tree-wrap.drop-root {
+  background: #f2f7ff;
+  outline: 1px dashed #0052d9;
+  outline-offset: -2px;
 }
 .ctx-menu {
   position: fixed;
@@ -315,9 +355,35 @@ body {
 
 .editor-pane {
   height: 100%;
+  position: relative;
+}
+.scroll-top-btn {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  z-index: 50;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid #e0e3ea;
+  border-radius: 50%;
+  background: #fff;
+  color: #4e5969;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  transition: color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.scroll-top-btn:hover {
+  color: #0052d9;
+  border-color: #0052d9;
+  box-shadow: 0 4px 14px rgba(0, 82, 217, 0.2);
 }
 .pane-body {
   height: 100%;
+  width: 100%;
   overflow: auto;
 }
 .source-editor {
@@ -339,6 +405,11 @@ body {
   padding: 24px 36px;
   line-height: 1.75;
   font-size: 15px;
+  box-sizing: border-box;
+}
+.preview {
+  max-width: none;
+  margin: 0;
 }
 .markdown-body h1,
 .markdown-body h2 {
@@ -408,9 +479,15 @@ body {
 .vd-host .vditor-wysiwyg {
   padding: 0;
 }
+/* Vditor 会按 preview.maxWidth=800 给 pre 写入内联左右 padding，这里用 !important 覆盖以保证宽度可控 */
 .vd-host .vditor-wysiwyg pre.vditor-reset {
-  padding: 20px 28px 24px 40px;
+  padding: 20px 28px 24px 40px !important;
+  box-sizing: border-box;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
 }
+
 
 .footer {
   flex: none;

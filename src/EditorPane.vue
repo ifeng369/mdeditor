@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, nextTick, onBeforeUnmount } from 'vue';
+import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -16,8 +16,10 @@ const props = defineProps({
 const CONTENT_THEME_PATH = '/vditor/dist/css/content-theme';
 const emit = defineEmits(['update:modelValue']);
 
+const rootRef = ref(null);
 const taRef = ref(null);
 const previewRef = ref(null);
+const showTop = ref(false);
 const vdRef = ref(null);
 const previewHtml = ref('');
 
@@ -198,6 +200,8 @@ function createVditor() {
     preview: {
       theme: { current: props.contentTheme, path: CONTENT_THEME_PATH },
       hljs: { style: props.codeTheme },
+      // Vditor 用 preview.maxWidth 计算 wysiwyg 内联左右 padding，设大值避免正文被收窄，保持铺满
+      maxWidth: 99999,
     },
     toolbar: [
       'headings',
@@ -316,6 +320,7 @@ watch(
   }
 );
 
+
 onBeforeUnmount(() => {
   if (vditor) {
     if (movedToolbar) {
@@ -331,11 +336,40 @@ onBeforeUnmount(() => {
   }
 });
 
+function scrollTargets() {
+  const list = [taRef.value, previewRef.value];
+  if (vdRef.value) list.push(...vdRef.value.querySelectorAll('.vditor-reset'));
+  return list.filter(Boolean);
+}
+
+function onPaneScroll() {
+  showTop.value = scrollTargets().some((el) => el.scrollTop > 200);
+}
+
+function scrollToTop() {
+  for (const el of scrollTargets()) {
+    try {
+      el.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) {
+      el.scrollTop = 0;
+    }
+  }
+  showTop.value = false;
+}
+
+onMounted(() => {
+  rootRef.value?.addEventListener('scroll', onPaneScroll, true);
+});
+
+onBeforeUnmount(() => {
+  rootRef.value?.removeEventListener('scroll', onPaneScroll, true);
+});
+
 defineExpose({ flush, jumpToHeading });
 </script>
 
 <template>
-  <div class="editor-pane">
+  <div ref="rootRef" class="editor-pane">
     <div v-show="mode === 'source'" class="pane-body">
       <textarea
         ref="taRef"
@@ -350,5 +384,17 @@ defineExpose({ flush, jumpToHeading });
     <div v-show="mode === 'wysiwyg'" class="pane-body">
       <div ref="vdRef" class="vd-host"></div>
     </div>
+    <button
+      v-show="showTop"
+      type="button"
+      class="scroll-top-btn"
+      title="滚动到顶部"
+      aria-label="滚动到顶部"
+      @click="scrollToTop"
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M8 3l4.5 4.5-1.1 1.1L8.5 5.7V13H7.5V5.7L4.6 8.6 3.5 7.5z" fill="currentColor" />
+      </svg>
+    </button>
   </div>
 </template>

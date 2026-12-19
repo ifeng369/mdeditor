@@ -267,6 +267,14 @@ fn rename_path(from: String, to: String, state: State<AppState>) -> Result<(), S
 }
 
 #[tauri::command]
+fn move_path(from: String, to_dir: String, state: State<AppState>) -> Result<String, String> {
+    let root = workspace(&state)?;
+    let new_path = files::move_path(&root, &from, &to_dir)?;
+    let _ = state.tx.send(Msg::FileChanged);
+    Ok(new_path)
+}
+
+#[tauri::command]
 fn delete_path(path: String, state: State<AppState>) -> Result<(), String> {
     let root = workspace(&state)?;
     files::delete_path(&root, &path)?;
@@ -380,6 +388,7 @@ pub fn run() {
             write_file,
             create_file,
             rename_path,
+            move_path,
             delete_path,
             create_folder,
             save_image,

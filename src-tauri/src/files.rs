@@ -220,6 +220,49 @@ pub fn save_image(root: &Path, doc_path: &str, name: &str, data: &str) -> Result
     Ok(format!("images/{name}"))
 }
 
+/// Moves a file or folder into `to_dir` (workspace-relative; empty means workspace root).
+pub fn move_path(root: &Path, from: &str, to_dir: &str) -> Result<String, String> {
+    let src = resolve(root, from)?;
+    if !src.exists() {
+        return Err("源文件不存在".into());
+    }
+    let dst_dir = if to_dir.trim().is_empty() {
+        root.to_path_buf()
+    } else {
+        resolve(root, to_dir)?
+    };
+    let canon_root = fs::canonicalize(root).map_err(|e| format!("路径无效: {e}"))?;
+    let canon_src = fs::canonicalize(&src).map_err(|e| format!("路径无效: {e}"))?;
+    let canon_dir = fs::canonicalize(&dst_dir).map_err(|_| "目标文件夹不存在".to_string())?;
+    if !canon_dir.starts_with(&canon_root) {
+        return Err("非法路径".into());
+    }
+    if !canon_dir.is_dir() {
+        return Err("目标不是文件夹".into());
+    }
+    if src.is_dir() && canon_dir.starts_with(&canon_src) {
+        return Err("不能移动到自身或其子目录".into());
+    }
+    let name = src.file_name().ok_or("非法路径")?;
+    let dst = dst_dir.join(name);
+    if let Some(parent) = src.parent() {
+        if parent == dst_dir {
+            return Err("文件已在该文件夹中".into());
+        }
+    }
+    if dst.exists() {
+        return Err("目标文件夹中已存在同名文件".into());
+    }
+    fs::rename(&src, &dst).map_err(|e| format!("移动失败: {e}"))?;
+    let dir_rel = to_dir.trim().trim_matches('/');
+    let name = name.to_string_lossy();
+    Ok(if dir_rel.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir_rel}/{name}")
+    })
+}
+
 pub fn delete_path(root: &Path, rel: &str) -> Result<(), String> {
     let path = resolve(root, rel)?;
     if !path.exists() {
